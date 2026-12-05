@@ -27,8 +27,10 @@
   --r: 18px;
   color-scheme: light;
 }
+/* Dark colours: used when the device is set to dark, or when it follows a dark system setting.
+   A device set to light (data-theme="light") always stays light. */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --bg: #1b1916;
     --card: #25221e;
     --card-2: #2d2924;
@@ -52,6 +54,30 @@
     --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 8px 24px rgba(0, 0, 0, .25);
     color-scheme: dark;
   }
+}
+:root[data-theme="dark"] {
+  --bg: #1b1916;
+  --card: #25221e;
+  --card-2: #2d2924;
+  --ink: #efe7da;
+  --muted: #a99d8e;
+  --line: #3b362f;
+  --pine: #7fb5a2;
+  --pine-ink: #13221d;
+  --amber: #e3a84e;
+  --amber-soft: #3d3020;
+  --sky: #8bb5d4;
+  --good: #8cc79a;
+  --good-soft: #233328;
+  --warn: #e8b465;
+  --warn-soft: #3b2f1d;
+  --bad: #ec8b7d;
+  --bad-soft: #3d2420;
+  --moon-dark: #34302b;
+  --moon-lit: #f6ecd2;
+  --cloud: #7a7064;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 8px 24px rgba(0, 0, 0, .25);
+  color-scheme: dark;
 }
 
 * { box-sizing: border-box; }
@@ -188,8 +214,9 @@ p { margin: 0; }
 .traffic-map .leaflet-control-attribution { font-size: 9px; }
 .traffic-map .base-tiles { filter: saturate(.6) brightness(1.02); }
 @media (prefers-color-scheme: dark) {
-  .traffic-map .base-tiles { filter: invert(1) hue-rotate(180deg) brightness(.85) contrast(.9) saturate(.5); }
+  :root:not([data-theme="light"]) .traffic-map .base-tiles { filter: invert(1) hue-rotate(180deg) brightness(.85) contrast(.9) saturate(.5); }
 }
+:root[data-theme="dark"] .traffic-map .base-tiles { filter: invert(1) hue-rotate(180deg) brightness(.85) contrast(.9) saturate(.5); }
 .traffic-map .leaflet-tooltip { font: 600 .75rem var(--body); }
 .drive { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .drive-to { font-weight: 600; }
@@ -529,8 +556,9 @@ html.wall .today {
 .bin.recycle.off { background: transparent; color: var(--muted); border: 2px dashed var(--line); text-decoration: line-through; text-decoration-thickness: 1px; }
 .bin.recycle.off::before { opacity: .4; }
 @media (prefers-color-scheme: dark) {
-  .bin.recycle.on { background: #1c3550; color: #9cc7f0; border-color: #9cc7f0; }
+  :root:not([data-theme="light"]) .bin.recycle.on { background: #1c3550; color: #9cc7f0; border-color: #9cc7f0; }
 }
+:root[data-theme="dark"] .bin.recycle.on { background: #1c3550; color: #9cc7f0; border-color: #9cc7f0; }
 html.wall #binsCard .bin-pills { flex: none; }
 
 /* ===== Hidden panels ===== */
@@ -596,3 +624,7 @@ html.wall .agenda-day h3 { font-size: .8rem; margin-bottom: .2rem; }
 html.wall .agenda-day li { grid-template-columns: 3.9rem minmax(0, 1fr); padding: .3rem .5rem; font-size: .9rem; }
 html.wall .agenda-day .where { display: none; }
 html.frame .calendar .card-head a { display: none; }
+
+/* ===== Appearance setting ===== */
+.theme-row { display: flex; align-items: center; justify-content: space-between; gap: .8rem; flex-wrap: wrap; font-size: .92rem; }
+.theme-row select { flex: 0 1 16rem; }

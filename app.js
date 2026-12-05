@@ -1297,6 +1297,7 @@ function renderAll() {
   renderTraffic(); // keeps the commute card and snow note current
   renderToday(bins, yard, moon, due, bills);
   applyPanels();
+  if (typeof applyTheme === "function") applyTheme();
   if ($("settings").open) renderSettings();
 }
 
@@ -1340,6 +1341,7 @@ window.addEventListener("resize", () => layoutGrid());
 
 /* ---------- settings window ---------- */
 function renderSettings() {
+  $("themeSelect").value = themeChoice();
   const devOnly = !!deviceHidden();
   $("deviceOnly").checked = devOnly;
   $("panelToggles").innerHTML = PANELS.map(([key, label]) => `
@@ -1359,6 +1361,10 @@ function savePanels(hidden) {
   if (!$("deviceOnly").checked) S.prefs = { ...S.prefs, hiddenPanels: hidden };
   renderAll();
 }
+$("themeSelect").addEventListener("change", (e) => {
+  try { localStorage.setItem("hb:theme", e.target.value); } catch {}
+  applyTheme();
+});
 $("settingsBtn").addEventListener("click", () => { renderSettings(); $("settings").showModal(); });
 $("panelToggles").addEventListener("change", () => {
   const hidden = [...$("panelToggles").querySelectorAll("input[data-panel]")].filter((i) => !i.checked).map((i) => i.dataset.panel);
@@ -1400,6 +1406,35 @@ if (navigator.userAgent.includes("HomeBaseFrame/")) document.documentElement.cla
 if (navigator.serviceWorker?.controller) {
   navigator.serviceWorker.addEventListener("controllerchange", () => location.reload(), { once: true });
 }
+
+/* ---------- theme (per device) ---------- */
+// "auto" follows the device's own light/dark setting; "night" is dark from sunset to sunrise.
+// The Skylight frame reports light all the time, so it starts in dark.
+function themeChoice() {
+  let t = "";
+  try { t = localStorage.getItem("hb:theme") || ""; } catch {}
+  return ["auto", "light", "dark", "night"].includes(t) ? t : document.documentElement.classList.contains("frame") ? "dark" : "auto";
+}
+function isNight(now = new Date()) {
+  const d = S.weather?.daily;
+  if (d?.sunrise?.[0] && d?.sunset?.[0]) return now < new Date(d.sunrise[0]) || now >= new Date(d.sunset[0]);
+  const h = now.getHours();
+  return h < 7 || h >= 19; // before the forecast loads
+}
+let mapThemeApplied = "";
+function applyTheme() {
+  const t = themeChoice();
+  const mode = t === "night" ? (isNight() ? "dark" : "light") : t;
+  const root = document.documentElement;
+  if (mode === "auto") root.removeAttribute("data-theme");
+  else if (root.dataset.theme !== mode) root.dataset.theme = mode;
+  const dark = mode === "dark" || (mode === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#1b1916" : "#2f5d50");
+  if (mapThemeApplied && mapThemeApplied !== String(dark)) tFlow?.redraw(); // keep the map's look in step
+  mapThemeApplied = String(dark);
+}
+applyTheme();
+matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", applyTheme);
 
 /* ---------- wall view (one screen, no scrolling) ---------- */
 // Chosen per device and remembered; a link ending in #wall always opens it.

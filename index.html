@@ -12,9 +12,9 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Figtree:wght@400;500;600&display=swap">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
-  <link rel="stylesheet" href="styles.css?v=21">
+  <link rel="stylesheet" href="styles.css?v=22">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-  <script src="config.js?v=21"></script>
+  <script src="config.js?v=22"></script>
 </head>
 <body>
   <div class="wrap">
@@ -199,6 +199,17 @@
       <form method="dialog"><button class="ghost small" value="close">Done</button></form>
     </div>
     <section>
+      <h3>Appearance</h3>
+      <label class="theme-row" for="themeSelect">Theme on this device
+        <select id="themeSelect">
+          <option value="auto">Match this device's setting</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+          <option value="night">Dark from sunset to sunrise</option>
+        </select>
+      </label>
+    </section>
+    <section>
       <h3>Panels</h3>
       <p class="muted small" id="panelScope"></p>
       <div class="toggles" id="panelToggles"></div>
@@ -229,6 +240,6 @@
     </div>
   </div>
 
-  <script type="module" src="app.js?v=21"></script>
+  <script type="module" src="app.js?v=22"></script>
 </body>
 </html>
