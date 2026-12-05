@@ -5,6 +5,10 @@
 // GET  /tile/{z}/{x}/{y}.png    live traffic-flow map tiles (needs TOMTOM_KEY)
 // POST { text, current }        Claude voice commands for groceries (needs ANTHROPIC_API_KEY + sign-in)
 // POST { kind: "bills", ... }   Claude reads bill emails (needs ANTHROPIC_API_KEY + sign-in)
+// POST { kind: "calendar" }      upcoming events (needs CALENDAR_ICS + sign-in)
+// POST { kind: "kroger-match" }  City Market products for grocery names (needs KROGER_CLIENT_ID/SECRET + sign-in)
+// POST { kind: "kroger-cart" }   add products to the City Market cart for pickup (needs a connected account + sign-in)
+// GET  /kroger/login, /kroger/callback   connect a City Market account (Kroger sign-in)
 //
 // It keeps your API keys off the public website, and the Claude routes only answer people
 // signed in to Home Base with an approved Google account.
@@ -60,6 +64,9 @@ export default {
         if (url.pathname === "/news") return json(await getNews(url.searchParams.get("region")));
         if (url.pathname === "/traffic") return json(await getTraffic(url.searchParams, env));
         if (url.pathname.startsWith("/tile/")) return await getTrafficTile(url.pathname, env);
+        if (url.pathname === "/kroger/login") return await krogerLogin(url, env);
+        if (url.pathname === "/kroger/callback") return await krogerCallback(url, env);
+        if (url.pathname === "/kroger/stores") return json(await krogerStores(url.searchParams.get("zip"), env));
       } catch (e) {
         console.error(e);
         return json({ error: e.message || "Couldn't load that." }, 502);
@@ -86,6 +93,8 @@ export default {
     const body = await request.json().catch(() => ({}));
     if (body.kind === "bills") { const out = await readBills(body, env); return json(out, out.error ? 502 : 200); }
     if (body.kind === "calendar") { const out = await readCalendar(body, env); return json(out, out.error ? 502 : 200); }
+    if (body.kind === "kroger-match") { const out = await krogerMatch(body, env); return json(out, out.error ? 502 : 200); }
+    if (body.kind === "kroger-cart") { const out = await krogerCart(body, env); return json(out, out.error ? (out.reconnect ? 401 : 502) : 200); }
     const text = String(body.text || "").slice(0, 500).trim();
     const current = Array.isArray(body.current) ? body.current.slice(0, 200).map((s) => String(s).slice(0, 100)) : [];
     if (!text) return json({ error: "Nothing was said." }, 400);
@@ -456,4 +465,150 @@ async function readCalendar(body, env) {
   const sortKey = (e) => (e.allDay ? `${e.start}T00:00:00.000Z#0` : `${e.start}#1`);
   out.sort((a, b) => (sortKey(a) < sortKey(b) ? -1 : 1));
   return { events: out.slice(0, 80), days };
+}
+
+// ---------- City Market (Kroger) ----------
+// Needs KROGER_CLIENT_ID and KROGER_CLIENT_SECRET (secrets) from developer.kroger.com, with this
+// worker's /kroger/callback address registered as the app's redirect URI.
+// The household's Kroger sign-in is kept as an encrypted token that only this worker can read;
+// Home Base stores that sealed token and sends it back when it adds to the cart.
+const KROGER = "https://api.kroger.com/v1";
+const b64url = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const unb64url = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4)), (c) => c.charCodeAt(0));
+async function sealKey(env) {
+  const raw = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`home-base|${env.KROGER_CLIENT_SECRET}`));
+  return crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
+}
+async function seal(obj, env) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await sealKey(env), new TextEncoder().encode(JSON.stringify(obj)));
+  const out = new Uint8Array(12 + ct.byteLength);
+  out.set(iv); out.set(new Uint8Array(ct), 12);
+  return b64url(out);
+}
+async function unseal(token, env) {
+  try {
+    const bytes = unb64url(String(token || ""));
+    const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: bytes.slice(0, 12) }, await sealKey(env), bytes.slice(12));
+    return JSON.parse(new TextDecoder().decode(pt));
+  } catch { return null; }
+}
+const krogerReady = (env) => env.KROGER_CLIENT_ID && env.KROGER_CLIENT_SECRET;
+async function krogerToken(env, form) {
+  const res = await fetch(`${KROGER}/connect/oauth2/token`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded", Authorization: `Basic ${btoa(`${env.KROGER_CLIENT_ID}:${env.KROGER_CLIENT_SECRET}`)}` },
+    body: new URLSearchParams(form),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) { const e = new Error(data.error_description || data.error || `Kroger sign-in error ${res.status}`); e.code = data.error; throw e; }
+  return data;
+}
+// App-level token for product and store searches, reused while it's valid.
+let productToken = { value: "", until: 0 };
+async function krogerAppToken(env) {
+  if (productToken.value && Date.now() < productToken.until) return productToken.value;
+  const t = await krogerToken(env, { grant_type: "client_credentials", scope: "product.compact" });
+  productToken = { value: t.access_token, until: Date.now() + (t.expires_in - 60) * 1000 };
+  return t.access_token;
+}
+const callbackUrl = (url) => `${url.origin}/kroger/callback`;
+// Step 1: send the person to Kroger's sign-in page.
+async function krogerLogin(url, env) {
+  if (!krogerReady(env)) return new Response("City Market isn't set up in the worker yet (KROGER_CLIENT_ID and KROGER_CLIENT_SECRET).", { status: 500 });
+  const ret = url.searchParams.get("return") || env.ALLOWED_ORIGIN || "";
+  if (!env.ALLOWED_ORIGIN || !ret.startsWith(env.ALLOWED_ORIGIN)) return new Response("That return address isn't allowed.", { status: 400 });
+  const state = await seal({ r: ret, t: Date.now() }, env);
+  const q = new URLSearchParams({ scope: "cart.basic:write product.compact", response_type: "code", client_id: env.KROGER_CLIENT_ID, redirect_uri: callbackUrl(url), state });
+  return Response.redirect(`${KROGER}/connect/oauth2/authorize?${q}`, 302);
+}
+// Step 2: Kroger sends the person back here; trade the code for a long-lived sign-in and return to Home Base.
+async function krogerCallback(url, env) {
+  const st = await unseal(url.searchParams.get("state"), env);
+  if (!st || Date.now() - st.t > 20 * 60000 || !env.ALLOWED_ORIGIN || !String(st.r).startsWith(env.ALLOWED_ORIGIN)) {
+    return new Response("This sign-in link expired. Go back to Home Base and tap Connect City Market again.", { status: 400 });
+  }
+  const back = (hash) => Response.redirect(`${st.r.split("#")[0]}#${hash}`, 302);
+  const code = url.searchParams.get("code");
+  if (!code) return back(`kroger-error=${encodeURIComponent(url.searchParams.get("error_description") || url.searchParams.get("error") || "Sign-in was cancelled")}`);
+  try {
+    const t = await krogerToken(env, { grant_type: "authorization_code", code, redirect_uri: callbackUrl(url) });
+    return back(`kroger=${await seal({ rt: t.refresh_token }, env)}`);
+  } catch (e) { return back(`kroger-error=${encodeURIComponent(e.message)}`); }
+}
+// Nearby stores, to find a store's location id (no sign-in needed; nothing private).
+async function krogerStores(zip, env) {
+  if (!krogerReady(env)) throw new Error("City Market isn't set up in the worker yet.");
+  if (!/^\d{5}$/.test(zip || "")) throw new Error("Give a 5-digit ZIP code.");
+  const res = await fetch(`${KROGER}/locations?filter.zipCode.near=${zip}&filter.limit=10`, { headers: { Authorization: `Bearer ${await krogerAppToken(env)}` } });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(`Kroger store search error ${res.status}`);
+  return { stores: (data.data || []).map((l) => ({ id: l.locationId, name: l.name, chain: l.chain, address: [l.address?.addressLine1, l.address?.city].filter(Boolean).join(", ") })) };
+}
+function productSummary(p) {
+  const it = (p.items || [])[0] || {};
+  const img = (p.images || []).find((i) => i.perspective === "front") || (p.images || [])[0];
+  const thumb = img ? ((img.sizes || []).find((s) => s.size === "thumbnail") || (img.sizes || [])[0])?.url || "" : "";
+  const price = it.price ? (it.price.promo > 0 && it.price.promo < it.price.regular ? it.price.promo : it.price.regular) : null;
+  return {
+    upc: p.upc || p.productId, description: p.description || "", brand: p.brand || "", size: it.size || "",
+    price: price ?? null, regular: it.price?.regular ?? null, onSale: !!(it.price?.promo > 0 && it.price.promo < it.price.regular),
+    pickup: !!it.fulfillment?.curbside, stock: it.inventory?.stockLevel || "", image: thumb,
+  };
+}
+// Matches grocery names (e.g. "2% milk") to products at the household's store.
+async function krogerMatch(body, env) {
+  if (!krogerReady(env)) return { error: "City Market isn't set up in the worker yet." };
+  const loc = String(body.locationId || "");
+  if (!/^\w{8}$/.test(loc)) return { error: "No City Market store is chosen." };
+  const items = (Array.isArray(body.items) ? body.items : []).slice(0, 40);
+  const token = await krogerAppToken(env);
+  const get = async (q) => {
+    const res = await fetch(`${KROGER}/products?${q}&filter.locationId=${loc}`, { headers: { Authorization: `Bearer ${token}` } });
+    if (!res.ok) return [];
+    return ((await res.json()).data || []).map(productSummary);
+  };
+  const results = [];
+  for (let i = 0; i < items.length; i += 4) {
+    results.push(...await Promise.all(items.slice(i, i + 4).map(async (item) => {
+      const term = String(item.name || "").replace(/\(.*?\)/g, "").trim().slice(0, 60);
+      if (term.length < 2) return { name: item.name, options: [] };
+      const [preferred, found] = await Promise.all([
+        item.upc ? get(`filter.productId=${encodeURIComponent(item.upc)}`) : [],
+        get(`filter.term=${encodeURIComponent(term.length < 3 ? term + " " : term)}&filter.limit=8`),
+      ]);
+      const seen = new Set();
+      // Picked-before product first, then items that can be picked up and have a price.
+      const options = [...preferred, ...found.sort((a, b) => (b.pickup && b.price != null) - (a.pickup && a.price != null))]
+        .filter((o) => o.upc && !seen.has(o.upc) && seen.add(o.upc)).slice(0, 6);
+      return { name: item.name, options };
+    })));
+  }
+  return { items: results };
+}
+// Adds products to the connected City Market cart, set for pickup.
+async function krogerCart(body, env) {
+  if (!krogerReady(env)) return { error: "City Market isn't set up in the worker yet." };
+  const sealed = await unseal(body.token, env);
+  if (!sealed?.rt) return { error: "City Market isn't connected. Tap Connect City Market.", reconnect: true };
+  const items = (Array.isArray(body.items) ? body.items : []).slice(0, 60)
+    .map((i) => ({ upc: String(i.upc || "").replace(/\D/g, "").slice(0, 14), quantity: Math.min(Math.max(Math.round(+i.quantity || 1), 1), 50), modality: "PICKUP" }))
+    .filter((i) => i.upc);
+  if (!items.length) return { error: "Nothing to add." };
+  let t;
+  try { t = await krogerToken(env, { grant_type: "refresh_token", refresh_token: sealed.rt }); }
+  catch (e) { return { error: "The City Market sign-in expired. Tap Connect City Market to sign in again.", reconnect: true }; }
+  const res = await fetch(`${KROGER}/cart/add`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${t.access_token}` },
+    body: JSON.stringify({ items }),
+  });
+  if (!res.ok) {
+    const detail = await res.text().catch(() => "");
+    console.error("Kroger cart error", res.status, detail.slice(0, 300));
+    return { error: `City Market didn't accept the items (error ${res.status}).`, reconnect: res.status === 401 };
+  }
+  // Kroger may hand out a new long-lived sign-in; pass the sealed copy back so Home Base keeps it.
+  const token = t.refresh_token && t.refresh_token !== sealed.rt ? await seal({ rt: t.refresh_token }, env) : null;
+  return { added: items.length, token };
 }

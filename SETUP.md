@@ -196,6 +196,24 @@ Each device remembers its own choice, so your phone can stay on the scrolling vi
 - **Settings → Panels:** each person chooses which panels they see. The choice is saved to their account, so it follows them to every device. Tick **Use different panels on this device only** to give one screen, like the wall display, its own set. When a panel is off, the panels next to it grow into its space.
 - **Settings → Commute places:** the arrows on the commute card flip through Ute Pass (Colorado Springs), Bear Creek Dog Park, Denver, and any places you add. Added places are looked up with OpenStreetMap's free address search and saved in your private database, never in this public code. The Today strip still warns about Ute Pass delays whichever place is showing.
 
+## 11. City Market pickup
+
+**Send to City Market**, under the grocery list, matches each item to a real product at City Market Woodland Park (777 Gold Hill Pl S) with today's price, sale tags and pickup availability. You check the matches, change any product or quantity, and tap **Add to my pickup cart**. Then open your City Market cart to choose a pickup time and pay. Home Base never checks out or pays.
+
+Products you pick are remembered, so next time "milk" is matched to the same milk. Items that went to the cart get an **In cart** tag on the list.
+
+**One-time setup:**
+1. Create a free account at https://developer.kroger.com and register an application:
+   - Environment: **Production**.
+   - APIs: **Products** and **Cart**.
+   - Redirect URI: `https://home-base-api.zmueller1216.workers.dev/kroger/callback`.
+
+   Copy the **Client ID** and **Client Secret**. The secret is shown only once.
+2. In Cloudflare, add `KROGER_CLIENT_ID` and `KROGER_CLIENT_SECRET` to the worker, both as **Secret**, and deploy the latest `claude-worker/worker.js`.
+3. In Home Base, open **Settings → City Market pickup → Connect City Market** and sign in with your City Market account on City Market's own page.
+
+Your City Market sign-in is kept encrypted: only the worker can read it, and Home Base stores just the sealed copy. **Disconnect**, in the same Settings section, removes it. To use a different store, change `cityMarket.locationId` in `config.js`. The worker's `/kroger/stores?zip=80863` lists nearby store IDs.
+
 ## How each card works
 
 - **Bins:** The card only appears on garbage night (Sunday). It says whether it's **trash only** or **trash + recycling**. Trash goes every week, and recycling every other week, counting from the Nov 30, 2026 pickup. If the schedule changes, edit `recycling` in `config.js`. It fills the top row with a glowing highlight and says *Put the bins out tonight*. If gusts of 30 mph or more are forecast overnight, it warns you to weigh down the lids. Tapping **Bins are out** marks it done for everyone and turns the highlight off.
@@ -206,4 +224,4 @@ Each device remembers its own choice, so your phone can stay on the scrolling vi
 
 ## Planned (not built yet)
 
-- **Walmart grocery link:** connect the grocery list to Walmart, so items on the list can be added to a Walmart cart or order. Noted on Nov 22, 2026, to build later.
+- **Walmart grocery link:** set aside in favour of City Market pickup (step 11), which can fill a cart automatically. A Walmart add-to-cart link remains possible later.

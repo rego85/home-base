@@ -12,9 +12,9 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Figtree:wght@400;500;600&display=swap">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
-  <link rel="stylesheet" href="styles.css?v=22">
+  <link rel="stylesheet" href="styles.css?v=23">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-  <script src="config.js?v=22"></script>
+  <script src="config.js?v=23"></script>
 </head>
 <body>
   <div class="wrap">
@@ -122,7 +122,10 @@
         </form>
         <p class="voice-status small" id="voiceStatus" hidden></p>
         <ul class="checklist" id="groceryList"></ul>
-        <button class="ghost small" id="clearGroceries" hidden>Clear checked items</button>
+        <div class="grocery-actions">
+          <button class="ghost small" id="clearGroceries" hidden>Clear checked items</button>
+          <button class="primary small" id="sendCityMarket" hidden>Send to City Market</button>
+        </div>
       </article>
 
       <!-- Bills -->
@@ -216,6 +219,12 @@
       <label class="check device-only"><input type="checkbox" id="deviceOnly"> Use different panels on this device only (for example, the wall screen)</label>
     </section>
     <section>
+      <h3>City Market pickup</h3>
+      <p class="muted small" id="cmConnStatus"></p>
+      <div class="cm-conn"><a class="primary-link" id="cmConnectBtn" href="#">Connect City Market</a>
+      <button type="button" class="ghost small" id="cmDisconnectBtn" hidden>Disconnect</button></div>
+    </section>
+    <section>
       <h3>Commute places</h3>
       <p class="muted small">Places the arrows on the commute card flip through. Addresses you add are saved privately in your household's database.</p>
       <ul class="place-list" id="placeList"></ul>
@@ -230,6 +239,21 @@
     </section>
   </dialog>
 
+  <!-- Send to City Market -->
+  <dialog id="cmDialog" class="settings cm-dialog">
+    <div class="settings-head">
+      <h2>Send to City Market</h2>
+      <form method="dialog"><button class="ghost small" value="close">Close</button></form>
+    </div>
+    <p class="muted small" id="cmIntro"></p>
+    <div id="cmBody"></div>
+    <div class="cm-foot">
+      <span class="cm-total" id="cmTotal"></span>
+      <button class="primary" id="cmAddBtn" hidden>Add to my pickup cart</button>
+    </div>
+    <p class="small" id="cmStatus"></p>
+  </dialog>
+
   <!-- Sign-in screen (Firebase mode only) -->
   <div class="signin" id="signin" hidden>
     <div class="signin-box card">
@@ -240,6 +264,6 @@
     </div>
   </div>
 
-  <script type="module" src="app.js?v=22"></script>
+  <script type="module" src="app.js?v=23"></script>
 </body>
 </html>

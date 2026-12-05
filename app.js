@@ -55,6 +55,9 @@ function localStore() {
     watchStatus(cb) { this.watch("status", cb); },
     setStatus(p) { write("status", { ...read("status"), ...p }); },
     watchPrefs(cb) { (subs.prefs ||= []).push(cb); cb(read("prefs")); },
+    watchMeta(name, cb) { const c = "meta-" + name; (subs[c] ||= []).push(cb); const v = read(c); cb(Array.isArray(v) ? {} : v); },
+    setMeta(name, p) { const c = "meta-" + name; const v = read(c); write(c, { ...(Array.isArray(v) ? {} : v), ...p }); },
+    clearMeta(name) { write("meta-" + name, {}); },
     setPrefs(p) { write("prefs", { ...read("prefs"), ...p }); },
   };
 }
@@ -120,6 +123,10 @@ async function firebaseStore(fbCfg) {
     // Each person's own settings (which panels they see), synced across their devices.
     watchPrefs(cb) { F.onSnapshot(F.doc(db, `${base}/prefs/${user.uid}`), (snap) => cb(snap.data() || {}), onErr); },
     setPrefs(p) { return F.setDoc(F.doc(db, `${base}/prefs/${user.uid}`), p, { merge: true }).catch(onErr); },
+    // Small shared documents under meta/ (e.g. the City Market connection and remembered products).
+    watchMeta(name, cb) { F.onSnapshot(F.doc(db, `${base}/meta/${name}`), (snap) => cb(snap.data() || {}), onErr); },
+    setMeta(name, p) { return F.setDoc(F.doc(db, `${base}/meta/${name}`), p, { merge: true }).catch(onErr); },
+    clearMeta(name) { return F.setDoc(F.doc(db, `${base}/meta/${name}`), {}).catch(onErr); },
   };
 }
 function showSignInError(e) {
@@ -446,9 +453,10 @@ function renderGroceries() {
   const open = items.filter((x) => !x.done).length;
   $("groceryCount").textContent = items.length ? `${open} to get` : "";
   $("clearGroceries").hidden = !items.some((x) => x.done);
+  $("sendCityMarket").hidden = !CFG.cityMarket?.locationId || !CFG.workerUrl || !open;
   $("groceryList").innerHTML = items.length ? items.map((x) => `
     <li class="${x.done ? "done" : ""}" data-id="${esc(x.id)}">
-      <label><input type="checkbox" ${x.done ? "checked" : ""} data-act="toggle"><span class="txt">${esc(x.text)}</span></label>
+      <label><input type="checkbox" ${x.done ? "checked" : ""} data-act="toggle"><span class="txt">${esc(x.text)}</span>${x.inCart && !x.done ? ' <span class="pill cart-pill">In cart</span>' : ""}</label>
       ${x.by ? `<span class="who">${esc(x.by)}</span>` : ""}
       <button class="x" data-act="del" aria-label="Remove ${esc(x.text)}">×</button>
     </li>`).join("") : `<li class="empty">The list is empty. Add the first item above.</li>`;
@@ -1301,6 +1309,136 @@ function renderAll() {
   if ($("settings").open) renderSettings();
 }
 
+/* ---------- City Market pickup ---------- */
+// The household's City Market connection (a sealed sign-in only the worker can read) and the
+// products picked before for each grocery name, both kept in the shared database.
+S.cm = {};
+S.picks = {};
+const pickKey = (name) => String(name).toLowerCase().replace(/\(.*?\)/g, "").replace(/[^a-z0-9% ]/g, "").replace(/\s+/g, " ").trim();
+const cmConnectUrl = () => `${WORKER}/kroger/login?return=${encodeURIComponent(location.origin + location.pathname)}`;
+// Coming back from Kroger's sign-in page: #kroger=<sealed sign-in> or #kroger-error=<message>.
+const cmReturn = (() => {
+  const h = location.hash;
+  if (h.startsWith("#kroger=")) return { token: h.slice(8) };
+  if (h.startsWith("#kroger-error=")) return { error: decodeURIComponent(h.slice(14)) };
+  return null;
+})();
+if (cmReturn) history.replaceState(null, "", location.pathname + location.search);
+function handleCmReturn() {
+  if (!cmReturn || !S.store) return;
+  if (cmReturn.token) S.store.setMeta("cityMarket", { token: cmReturn.token, by: S.store.who, at: Date.now() });
+  renderSettings();
+  $("cmConnStatus").textContent = cmReturn.token ? "City Market is connected. Use Send to City Market on the grocery list." : `City Market didn't connect: ${cmReturn.error}`;
+  $("settings").showModal();
+}
+function renderCmSettings() {
+  const on = !!S.cm.token;
+  if (!CFG.workerUrl || !CFG.cityMarket?.locationId) {
+    $("cmConnStatus").textContent = "City Market isn't set up for this dashboard.";
+    $("cmConnectBtn").hidden = true; $("cmDisconnectBtn").hidden = true;
+    return;
+  }
+  $("cmConnStatus").textContent = on
+    ? `Connected${S.cm.by ? ` by ${S.cm.by}` : ""}. Groceries go to ${CFG.cityMarket.storeName} for pickup.`
+    : `Connect your City Market account so Home Base can fill your pickup cart at ${CFG.cityMarket.storeName}. You'll sign in on City Market's own page.`;
+  $("cmConnectBtn").href = cmConnectUrl();
+  $("cmConnectBtn").textContent = on ? "Reconnect" : "Connect City Market";
+  $("cmDisconnectBtn").hidden = !on;
+}
+$("cmDisconnectBtn").addEventListener("click", () => { S.store.clearMeta("cityMarket"); });
+
+let cmRows = [];
+const cmStatus = (html, cls = "") => { $("cmStatus").innerHTML = html; $("cmStatus").className = `small ${cls}`; };
+const priceOf = (o) => (o && o.price != null ? Number(o.price) : null);
+function renderCmRows() {
+  if (!cmRows.length) { $("cmBody").innerHTML = `<p class="muted">Nothing on the grocery list to send.</p>`; return; }
+  $("cmBody").innerHTML = `<div class="cm-rows">${cmRows.map((r, i) => {
+    const o = r.options[r.choice];
+    const search = `https://www.citymarket.com/search?query=${encodeURIComponent(pickKey(r.g.text))}`;
+    return `<div class="cm-row ${r.include ? "" : "off"}" data-i="${i}">
+      <input type="checkbox" data-f="inc" aria-label="Include ${esc(r.g.text)}" ${r.include ? "checked" : ""} ${o ? "" : "disabled"}>
+      ${o?.image ? `<img class="cm-img" src="${esc(o.image)}" alt="" loading="lazy">` : `<span class="cm-img empty"></span>`}
+      <div class="cm-main">
+        <div class="cm-name">${esc(r.g.text)}</div>
+        ${o ? `<select data-f="opt" aria-label="Product for ${esc(r.g.text)}">${r.options.map((x, j) =>
+          `<option value="${j}" ${j === r.choice ? "selected" : ""}>${esc(x.description)}${x.size ? ` · ${esc(x.size)}` : ""}${priceOf(x) != null ? ` · ${esc(money(priceOf(x)))}` : ""}${x.pickup ? "" : " (no pickup)"}</option>`).join("")}</select>`
+          : `<span class="muted small">No match at your store. <a href="${esc(search)}" target="_blank" rel="noopener">Search City Market</a></span>`}
+        ${o && o.onSale ? `<span class="pill">On sale</span>` : ""}${o && !o.pickup ? ` <span class="small error">Not available for pickup</span>` : ""}
+      </div>
+      <input class="cm-qty" type="number" min="1" max="50" data-f="qty" value="${r.qty}" aria-label="Quantity of ${esc(r.g.text)}" ${o ? "" : "disabled"}>
+      <span class="cm-price">${o && priceOf(o) != null ? esc(money(priceOf(o) * r.qty)) : ""}</span>
+    </div>`;
+  }).join("")}</div>`;
+  const chosen = cmRows.filter((r) => r.include && r.options[r.choice]);
+  const total = chosen.reduce((s, r) => s + (priceOf(r.options[r.choice]) || 0) * r.qty, 0);
+  $("cmTotal").textContent = chosen.length ? `${chosen.length} item${chosen.length > 1 ? "s" : ""} · about ${money(total)} before tax and coupons` : "";
+  $("cmAddBtn").hidden = !chosen.length;
+  $("cmAddBtn").textContent = S.cm.token ? "Add to my pickup cart" : "Connect City Market first";
+}
+$("cmBody").addEventListener("change", (e) => {
+  const row = e.target.closest(".cm-row");
+  if (!row) return;
+  const r = cmRows[+row.dataset.i];
+  if (e.target.dataset.f === "inc") r.include = e.target.checked;
+  if (e.target.dataset.f === "opt") r.choice = +e.target.value;
+  if (e.target.dataset.f === "qty") r.qty = Math.min(Math.max(Math.round(+e.target.value || 1), 1), 50);
+  renderCmRows();
+});
+async function workerPost(body) {
+  const res = await fetch(CFG.workerUrl, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${await S.store.token()}` },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) { const err = new Error(data.error || `Error ${res.status}`); err.reconnect = data.reconnect; throw err; }
+  return data;
+}
+async function openCityMarket() {
+  if (!S.store?.token) { alertBanner("Sign in to Home Base with Google to use City Market."); return; }
+  const items = S.groceries.filter((g) => !g.done).sort((a, b) => (a.at || 0) - (b.at || 0));
+  $("cmIntro").textContent = `Finding ${items.length} item${items.length === 1 ? "" : "s"} at ${CFG.cityMarket.storeName}. Check each product and quantity, then add them to your pickup cart. You choose a pickup time and pay on City Market's site.`;
+  $("cmBody").innerHTML = `<p class="muted">Looking up products and prices at your store…</p>`;
+  $("cmTotal").textContent = ""; $("cmAddBtn").hidden = true; cmStatus("");
+  $("cmDialog").showModal();
+  try {
+    const data = await workerPost({
+      kind: "kroger-match", locationId: CFG.cityMarket.locationId,
+      items: items.map((g) => ({ name: g.text, upc: S.picks[pickKey(g.text)]?.upc || "" })),
+    });
+    cmRows = items.map((g, i) => {
+      const options = data.items?.[i]?.options || [];
+      const n = String(g.text).match(/\((\d{1,2})\b/);
+      return { g, options, choice: 0, qty: n ? Math.min(+n[1], 12) || 1 : 1, include: options.length > 0 };
+    });
+    renderCmRows();
+  } catch (e) {
+    $("cmBody").innerHTML = `<p class="error">Couldn't look up products: ${esc(e.message)}</p>`;
+  }
+}
+$("sendCityMarket").addEventListener("click", openCityMarket);
+$("cmAddBtn").addEventListener("click", async () => {
+  if (!S.cm.token) { location.href = cmConnectUrl(); return; }
+  const chosen = cmRows.filter((r) => r.include && r.options[r.choice]);
+  $("cmAddBtn").disabled = true;
+  cmStatus("Adding to your City Market cart…", "muted");
+  try {
+    const data = await workerPost({ kind: "kroger-cart", token: S.cm.token, items: chosen.map((r) => ({ upc: r.options[r.choice].upc, quantity: r.qty })) });
+    if (data.token) S.store.setMeta("cityMarket", { token: data.token });
+    // Remember these choices for next time, and tag the list items as in the cart.
+    const picks = {};
+    for (const r of chosen) { const o = r.options[r.choice]; picks[pickKey(r.g.text)] = { upc: o.upc, description: o.description, size: o.size }; }
+    S.store.setMeta("productPicks", picks);
+    for (const r of chosen) S.store.update("groceries", r.g.id, { inCart: Date.now() });
+    cmStatus(`Added ${data.added} item${data.added === 1 ? "" : "s"}. <a href="${esc(CFG.cityMarket.cartUrl)}" target="_blank" rel="noopener">Open your City Market cart</a> to choose a pickup time and check out.`, "ok-text");
+    $("cmAddBtn").hidden = true;
+  } catch (e) {
+    cmStatus(e.reconnect ? `${esc(e.message)} <a href="${esc(cmConnectUrl())}">Connect City Market</a>` : esc(e.message), "error");
+  } finally {
+    $("cmAddBtn").disabled = false;
+  }
+});
+
 /* ---------- hiding panels ---------- */
 // Hides turned-off panels, then lets neighbouring panels grow into the space they leave.
 function applyPanels() {
@@ -1341,6 +1479,7 @@ window.addEventListener("resize", () => layoutGrid());
 
 /* ---------- settings window ---------- */
 function renderSettings() {
+  renderCmSettings();
   $("themeSelect").value = themeChoice();
   const devOnly = !!deviceHidden();
   $("deviceOnly").checked = devOnly;
@@ -1518,6 +1657,9 @@ async function boot() {
   ["groceries", "notes", "chores", "bills", "places"].forEach((c) => store.watch(c, (v) => { S[c] = v; S.loaded[c] = true; maybeSeed(); renderAll(); }));
   store.watchStatus((v) => { S.status = v; S.loaded.status = true; maybeSeed(); renderAll(); });
   store.watchPrefs((v) => { S.prefs = v || {}; renderAll(); });
+  store.watchMeta("cityMarket", (v) => { S.cm = v || {}; renderAll(); });
+  store.watchMeta("productPicks", (v) => { S.picks = v || {}; });
+  handleCmReturn();
 
   loadWeather();
   refreshTraffic();

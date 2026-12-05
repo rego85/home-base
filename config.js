@@ -19,6 +19,10 @@ window.DASH_CONFIG = {
   // Calendar: no setting here. The worker reads your calendar's private iCal address from its
   // CALENDAR_ICS secret in Cloudflare (see SETUP.md, step 5), so the address never appears in this public file.
 
+  // City Market pickup: the store whose prices and pickup Home Base uses (see SETUP.md, step 11).
+  // 62000431 is Gold Hill Woodland Park, 777 Gold Hill Pl S.
+  cityMarket: { locationId: "62000431", storeName: "City Market Woodland Park", cartUrl: "https://www.citymarket.com/cart" },
+
   // Optional: read upcoming bills from Gmail (see SETUP.md, step 7).
   gmail: {
     clientId: "323623095430-bkjsi5o9618bt65qnuvais7af657c0gh.apps.googleusercontent.com",
