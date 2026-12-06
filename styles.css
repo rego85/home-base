@@ -682,6 +682,22 @@ html.wall #sendCityMarket, html.frame #sendCityMarket { display: none; }
 html.wall .g-img { width: 1.8rem; height: 1.8rem; }
 html.wall .g-prod { display: none; }
 .g-text > .pill { align-self: flex-start; margin: 1px 0; }
+.pill { white-space: nowrap; }
+/* Phones: keep the item name readable. Price sits over who-added, and ✎ over ×,
+   in two narrow columns on the right, so the name gets the rest of the row. */
+@media (max-width: 640px) {
+  html:not(.wall) #groceryList li:not(.empty) {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto auto; column-gap: 6px; row-gap: 2px; align-items: center;
+  }
+  html:not(.wall) #groceryList label { grid-column: 1; grid-row: 1 / span 2; overflow-wrap: break-word; }
+  html:not(.wall) #groceryList .g-text { flex: 1; }
+  html:not(.wall) #groceryList .g-price { grid-column: 2; grid-row: 1; justify-self: end; }
+  html:not(.wall) #groceryList .who { grid-column: 2; grid-row: 2; justify-self: end; }
+  html:not(.wall) #groceryList li:not(.has-match) .who { grid-row: 1 / span 2; }
+  html:not(.wall) #groceryList .edit-pick { grid-column: 3; grid-row: 1; }
+  html:not(.wall) #groceryList [data-act="del"] { grid-column: 3; grid-row: 2; }
+  html:not(.wall) #groceryList li:not(.has-match) [data-act="del"] { grid-row: 1 / span 2; }
+}
 
 /* ===== Product picker ===== */
 .edit-pick { font-size: .95rem; }
