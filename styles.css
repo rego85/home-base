@@ -674,3 +674,4 @@ html.wall #sendCityMarket, html.frame #sendCityMarket { display: none; }
 .g-price { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; font-size: .92rem; }
 html.wall .g-img { width: 1.8rem; height: 1.8rem; }
 html.wall .g-prod { display: none; }
+.g-text > .pill { align-self: flex-start; margin: 1px 0; }
