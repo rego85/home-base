@@ -482,6 +482,7 @@ function renderGroceries() {
       </label>
       ${m?.price != null ? `<span class="g-price">${qty > 1 ? `<span class="muted">${qty} ×</span> ` : ""}${esc(money(m.price * qty))}</span>` : ""}
       ${x.by ? `<span class="who">${esc(x.by)}</span>` : ""}
+      ${!x.done && CFG.cityMarket?.locationId && CFG.workerUrl ? `<button class="x edit-pick" data-act="pick" aria-label="Choose the product for ${esc(x.text)}" title="Choose a different product">✎</button>` : ""}
       <button class="x" data-act="del" aria-label="Remove ${esc(x.text)}">×</button>
     </li>`;
   }).join("") : `<li class="empty">The list is empty. Add the first item above.</li>`;
@@ -642,6 +643,7 @@ $("groceryList").addEventListener("click", (e) => {
   const act = e.target.dataset.act;
   if (act === "toggle") S.store.update("groceries", li.dataset.id, { done: e.target.checked });
   if (act === "del") S.store.remove("groceries", li.dataset.id);
+  if (act === "pick") { e.preventDefault(); openPicker(li.dataset.id); }
 });
 $("clearGroceries").addEventListener("click", () => S.store.removeMany("groceries", S.groceries.filter((x) => x.done).map((x) => x.id)));
 
@@ -1396,6 +1398,65 @@ async function loadListPrices(force = false) {
   finally { priceBusy = false; renderGroceries(); }
 }
 setInterval(() => document.visibilityState === "visible" && loadListPrices(), 60 * 60000);
+
+// Product picker for one list item: other matches at the store, plus a search box.
+let pickItem = null, pickOptions = [];
+function renderPicker(loading = false, error = "") {
+  const k = pickKey(pickItem.text);
+  const current = S.cmMatch[k]?.option?.upc || S.picks[k]?.upc || "";
+  if (loading) { $("pickList").innerHTML = `<p class="muted">Looking at City Market…</p>`; return; }
+  if (error) { $("pickList").innerHTML = `<p class="error">${esc(error)}</p>`; return; }
+  if (!pickOptions.length) { $("pickList").innerHTML = `<p class="muted">Nothing found. Try different words, like "2% milk half gallon".</p>`; return; }
+  $("pickList").innerHTML = pickOptions.map((o, i) => `
+    <button type="button" class="pick-opt ${o.upc === current ? "chosen" : ""}" data-i="${i}">
+      ${o.image ? `<img class="g-img" src="${esc(o.image)}" alt="" loading="lazy">` : `<span class="g-img empty"></span>`}
+      <span class="pick-main"><span class="pick-name">${esc(o.description)}</span>
+        <span class="muted small">${esc(o.size || "")}${o.pickup ? "" : " · not available for pickup"}${o.onSale ? " · on sale" : ""}</span></span>
+      <span class="g-price">${o.price != null ? esc(money(o.price)) : ""}</span>
+      ${o.upc === current ? `<span class="pill">Chosen</span>` : ""}
+    </button>`).join("");
+}
+async function searchPicker(term) {
+  renderPicker(true);
+  try {
+    const k = pickKey(pickItem.text);
+    const data = await workerPost({ kind: "kroger-match", locationId: CFG.cityMarket.locationId,
+      items: [{ name: term, upc: term === pickItem.text ? S.picks[k]?.upc || "" : "" }] });
+    pickOptions = data.items?.[0]?.options || [];
+    renderPicker();
+  } catch (e) { renderPicker(false, `Couldn't search City Market: ${e.message}`); }
+}
+function openPicker(id) {
+  if (!S.store?.token) return;
+  pickItem = S.groceries.find((g) => g.id === id);
+  if (!pickItem) return;
+  $("pickTitle").textContent = `Choose ${pickItem.text}`;
+  $("pickSearch").value = pickItem.text.replace(/\(.*?\)/g, "").trim();
+  $("pickQty").value = groceryQty(pickItem);
+  $("pickDialog").showModal();
+  searchPicker(pickItem.text);
+}
+function savePick(option, qty) {
+  const k = pickKey(pickItem.text);
+  const pick = { upc: option.upc, description: option.description, size: option.size, qty };
+  S.picks[k] = pick;
+  S.store.setMeta("productPicks", { [k]: pick });
+  S.cmMatch[k] = { option, at: Date.now() };
+  renderGroceries();
+}
+$("pickForm").addEventListener("submit", (e) => { e.preventDefault(); const t = $("pickSearch").value.trim(); if (t) searchPicker(t); });
+$("pickList").addEventListener("click", (e) => {
+  const b = e.target.closest(".pick-opt");
+  if (!b) return;
+  savePick(pickOptions[+b.dataset.i], Math.min(Math.max(Math.round(+$("pickQty").value || 1), 1), 50));
+  $("pickDialog").close();
+});
+$("pickQty").addEventListener("change", () => {
+  // Changing only the quantity keeps the product already chosen.
+  const k = pickKey(pickItem.text);
+  const cur = S.cmMatch[k]?.option;
+  if (cur) savePick(cur, Math.min(Math.max(Math.round(+$("pickQty").value || 1), 1), 50));
+});
 
 let cmRows = [];
 const cmStatus = (html, cls = "") => { $("cmStatus").innerHTML = html; $("cmStatus").className = `small ${cls}`; };

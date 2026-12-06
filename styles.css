@@ -675,3 +675,22 @@ html.wall #sendCityMarket, html.frame #sendCityMarket { display: none; }
 html.wall .g-img { width: 1.8rem; height: 1.8rem; }
 html.wall .g-prod { display: none; }
 .g-text > .pill { align-self: flex-start; margin: 1px 0; }
+
+/* ===== Product picker ===== */
+.edit-pick { font-size: .95rem; }
+.edit-pick:hover { color: var(--pine); background: var(--good-soft); }
+.pick-dialog { width: min(36rem, calc(100vw - 32px)); }
+.pick-dialog .add-row { margin: .4rem 0 .6rem; }
+.pick-qty { display: flex; align-items: center; gap: .5rem; font-size: .9rem; color: var(--muted); margin-bottom: .6rem; }
+.pick-qty input { width: 4.5rem; }
+.pick-list { display: flex; flex-direction: column; gap: .4rem; max-height: 55vh; overflow-y: auto; margin-bottom: .6rem; }
+.pick-opt {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: .6rem; align-items: center;
+  width: 100%; text-align: left; padding: .5rem .6rem; border-radius: 12px; font-weight: 400;
+  background: var(--card-2); color: var(--ink); border: 2px solid transparent;
+}
+.pick-opt:hover { border-color: var(--line); }
+.pick-opt.chosen { border-color: var(--pine); }
+.pick-main { display: flex; flex-direction: column; min-width: 0; }
+.pick-name { font-weight: 600; overflow-wrap: anywhere; }
+html.wall .edit-pick { display: none; }

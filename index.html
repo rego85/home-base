@@ -12,9 +12,9 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Figtree:wght@400;500;600&display=swap">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
-  <link rel="stylesheet" href="styles.css?v=25">
+  <link rel="stylesheet" href="styles.css?v=26">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-  <script src="config.js?v=25"></script>
+  <script src="config.js?v=26"></script>
 </head>
 <body>
   <div class="wrap">
@@ -240,6 +240,22 @@
     </section>
   </dialog>
 
+  <!-- Choose a product for one grocery item -->
+  <dialog id="pickDialog" class="settings pick-dialog">
+    <div class="settings-head">
+      <h2 id="pickTitle">Choose a product</h2>
+      <form method="dialog"><button class="ghost small" value="close">Done</button></form>
+    </div>
+    <form id="pickForm" class="add-row" autocomplete="off">
+      <label class="sr" for="pickSearch">Search City Market</label>
+      <input id="pickSearch" placeholder="Search, like 2% milk half gallon" maxlength="60">
+      <button class="primary" type="submit">Search</button>
+    </form>
+    <label class="pick-qty" for="pickQty">Quantity <input id="pickQty" type="number" min="1" max="50" value="1"></label>
+    <div class="pick-list" id="pickList"></div>
+    <p class="muted small">Tap a product to use it for this item from now on. Prices are for City Market Woodland Park.</p>
+  </dialog>
+
   <!-- Send to City Market -->
   <dialog id="cmDialog" class="settings cm-dialog">
     <div class="settings-head">
@@ -265,6 +281,6 @@
     </div>
   </div>
 
-  <script type="module" src="app.js?v=25"></script>
+  <script type="module" src="app.js?v=26"></script>
 </body>
 </html>
