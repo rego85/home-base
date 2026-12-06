@@ -463,6 +463,9 @@ function renderGroceries() {
   $("groceryCount").textContent = items.length ? `${open} to get` : "";
   $("clearGroceries").hidden = !items.some((x) => x.done);
   $("sendCityMarket").hidden = !CFG.cityMarket?.locationId || !CFG.workerUrl || !open;
+  // Shortcut to the City Market cart, once the household's account is connected.
+  $("openCityCart").hidden = !CFG.cityMarket?.cartUrl || !S.cm?.token;
+  $("openCityCart").href = CFG.cityMarket?.cartUrl || "#";
   // Estimated total at City Market for what's still to get.
   const priced = openItems.filter((x) => groceryMatch(x)?.price != null);
   const total = priced.reduce((sum, x) => sum + groceryMatch(x).price * groceryQty(x), 0);

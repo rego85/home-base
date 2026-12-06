@@ -1,7 +1,7 @@
 // Caches the app shell so Home Base opens instantly and works offline.
 // When you change app files, bump VERSION here and the ?v= number in index.html (and SHELL below).
-const VERSION = "home-base-v26";
-const SHELL = ["./", "index.html", "styles.css?v=26", "app.js?v=26", "config.js?v=26", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png"];
+const VERSION = "home-base-v27";
+const SHELL = ["./", "index.html", "styles.css?v=27", "app.js?v=27", "config.js?v=27", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png"];
 
 self.addEventListener("install", (e) => {
   // "reload" skips the browser's HTTP cache, so a new version never installs old files.

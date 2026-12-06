@@ -694,3 +694,13 @@ html.wall .g-prod { display: none; }
 .pick-main { display: flex; flex-direction: column; min-width: 0; }
 .pick-name { font-weight: 600; overflow-wrap: anywhere; }
 html.wall .edit-pick { display: none; }
+
+/* Open cart link beside Send to City Market */
+.grocery-actions { align-items: center; }
+.ghost-link {
+  display: inline-block; padding: 5px 12px; border-radius: 12px; font-weight: 600; text-decoration: none;
+  color: var(--pine); border: 1px solid var(--line); background: transparent;
+}
+.ghost-link:hover { background: var(--good-soft); }
+.ghost-link.small { font-size: .82rem; }
+html.wall #openCityCart, html.frame #openCityCart { display: none; }
