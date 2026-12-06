@@ -448,18 +448,43 @@ function setBtn(id, s) {
 }
 
 /* ---------- groceries ---------- */
+// City Market match shown on the list: the remembered product if one was picked, otherwise the best match.
+const groceryMatch = (x) => (typeof pickKey === "function" ? S.cmMatch?.[pickKey(x.text)]?.option : null) || null;
+function groceryQty(x) {
+  const p = typeof pickKey === "function" ? S.picks?.[pickKey(x.text)] : null;
+  if (p?.qty) return p.qty;
+  const n = String(x.text).match(/\((\d{1,2})\b/);
+  return n ? Math.min(+n[1], 12) || 1 : 1;
+}
 function renderGroceries() {
   const items = [...S.groceries].sort((a, b) => (a.done - b.done) || (a.at || 0) - (b.at || 0));
-  const open = items.filter((x) => !x.done).length;
+  const openItems = items.filter((x) => !x.done);
+  const open = openItems.length;
   $("groceryCount").textContent = items.length ? `${open} to get` : "";
   $("clearGroceries").hidden = !items.some((x) => x.done);
   $("sendCityMarket").hidden = !CFG.cityMarket?.locationId || !CFG.workerUrl || !open;
-  $("groceryList").innerHTML = items.length ? items.map((x) => `
-    <li class="${x.done ? "done" : ""}" data-id="${esc(x.id)}">
-      <label><input type="checkbox" ${x.done ? "checked" : ""} data-act="toggle"><span class="txt">${esc(x.text)}</span>${x.inCart && !x.done ? ' <span class="pill cart-pill">In cart</span>' : ""}</label>
+  // Estimated total at City Market for what's still to get.
+  const priced = openItems.filter((x) => groceryMatch(x)?.price != null);
+  const total = priced.reduce((sum, x) => sum + groceryMatch(x).price * groceryQty(x), 0);
+  $("groceryTotal").hidden = !priced.length;
+  $("groceryTotal").innerHTML = priced.length
+    ? `<b>${esc(money(total))}</b> <span class="muted">estimated at City Market${priced.length < open ? ` · ${priced.length} of ${open} items priced` : ""}</span>`
+    : "";
+  $("groceryList").innerHTML = items.length ? items.map((x) => {
+    const m = !x.done ? groceryMatch(x) : null;
+    const qty = groceryQty(x);
+    return `
+    <li class="${x.done ? "done" : ""} ${m ? "has-match" : ""}" data-id="${esc(x.id)}">
+      <label><input type="checkbox" ${x.done ? "checked" : ""} data-act="toggle">
+        ${m?.image ? `<img class="g-img" src="${esc(m.image)}" alt="" loading="lazy">` : m ? `<span class="g-img empty"></span>` : ""}
+        <span class="g-text"><span class="txt">${esc(x.text)}</span>${x.inCart && !x.done ? ' <span class="pill cart-pill">In cart</span>' : ""}${m && m.onSale ? ' <span class="pill">Sale</span>' : ""}
+        ${m ? `<span class="g-prod">${esc(m.description)}${m.size ? ` · ${esc(m.size)}` : ""}</span>` : ""}</span>
+      </label>
+      ${m?.price != null ? `<span class="g-price">${qty > 1 ? `<span class="muted">${qty} ×</span> ` : ""}${esc(money(m.price * qty))}</span>` : ""}
       ${x.by ? `<span class="who">${esc(x.by)}</span>` : ""}
       <button class="x" data-act="del" aria-label="Remove ${esc(x.text)}">×</button>
-    </li>`).join("") : `<li class="empty">The list is empty. Add the first item above.</li>`;
+    </li>`;
+  }).join("") : `<li class="empty">The list is empty. Add the first item above.</li>`;
 }
 $("groceryForm").addEventListener("submit", (e) => {
   e.preventDefault();
@@ -1347,6 +1372,31 @@ function renderCmSettings() {
 }
 $("cmDisconnectBtn").addEventListener("click", () => { S.store.clearMeta("cityMarket"); });
 
+// Prices for the grocery list itself, refreshed when the list changes and every hour.
+S.cmMatch = {}; // pickKey -> { option, at }
+let priceTimer = 0, priceBusy = false;
+function schedulePrices(delay = 1500) { clearTimeout(priceTimer); priceTimer = setTimeout(() => loadListPrices(), delay); }
+async function loadListPrices(force = false) {
+  if (priceBusy || !CFG.workerUrl || !CFG.cityMarket?.locationId || !S.store?.token || !isOn("groceries")) return;
+  const now = Date.now();
+  const seen = new Set();
+  const want = S.groceries.filter((g) => !g.done).map((g) => g.text).filter((t) => {
+    const k = pickKey(t);
+    if (!k || seen.has(k)) return false;
+    seen.add(k);
+    const m = S.cmMatch[k], pick = S.picks[k];
+    return force || !m || now - m.at > 60 * 60000 || (pick?.upc && m.option?.upc !== pick.upc);
+  });
+  if (!want.length) return;
+  priceBusy = true;
+  try {
+    const data = await workerPost({ kind: "kroger-match", locationId: CFG.cityMarket.locationId, items: want.map((t) => ({ name: t, upc: S.picks[pickKey(t)]?.upc || "" })) });
+    (data.items || []).forEach((it, i) => { S.cmMatch[pickKey(want[i])] = { option: it.options?.[0] || null, at: now }; });
+  } catch (e) { console.warn("Grocery prices failed", e); }
+  finally { priceBusy = false; renderGroceries(); }
+}
+setInterval(() => document.visibilityState === "visible" && loadListPrices(), 60 * 60000);
+
 let cmRows = [];
 const cmStatus = (html, cls = "") => { $("cmStatus").innerHTML = html; $("cmStatus").className = `small ${cls}`; };
 const priceOf = (o) => (o && o.price != null ? Number(o.price) : null);
@@ -1382,6 +1432,16 @@ $("cmBody").addEventListener("change", (e) => {
   if (e.target.dataset.f === "inc") r.include = e.target.checked;
   if (e.target.dataset.f === "opt") r.choice = +e.target.value;
   if (e.target.dataset.f === "qty") r.qty = Math.min(Math.max(Math.round(+e.target.value || 1), 1), 50);
+  const o = r.options[r.choice];
+  if (o && (e.target.dataset.f === "opt" || e.target.dataset.f === "qty")) {
+    // Remember this product and quantity now, so the list shows it right away.
+    const k = pickKey(r.g.text);
+    const pick = { upc: o.upc, description: o.description, size: o.size, qty: r.qty };
+    S.picks[k] = pick;
+    S.store.setMeta("productPicks", { [k]: pick });
+    S.cmMatch[k] = { option: o, at: Date.now() };
+    renderGroceries();
+  }
   renderCmRows();
 });
 async function workerPost(body) {
@@ -1408,8 +1468,8 @@ async function openCityMarket() {
     });
     cmRows = items.map((g, i) => {
       const options = data.items?.[i]?.options || [];
-      const n = String(g.text).match(/\((\d{1,2})\b/);
-      return { g, options, choice: 0, qty: n ? Math.min(+n[1], 12) || 1 : 1, include: options.length > 0 };
+      if (options[0]) S.cmMatch[pickKey(g.text)] = { option: options[0], at: Date.now() };
+      return { g, options, choice: 0, qty: groceryQty(g), include: options.length > 0 };
     });
     renderCmRows();
   } catch (e) {
@@ -1427,7 +1487,7 @@ $("cmAddBtn").addEventListener("click", async () => {
     if (data.token) S.store.setMeta("cityMarket", { token: data.token });
     // Remember these choices for next time, and tag the list items as in the cart.
     const picks = {};
-    for (const r of chosen) { const o = r.options[r.choice]; picks[pickKey(r.g.text)] = { upc: o.upc, description: o.description, size: o.size }; }
+    for (const r of chosen) { const o = r.options[r.choice]; picks[pickKey(r.g.text)] = { upc: o.upc, description: o.description, size: o.size, qty: r.qty }; }
     S.store.setMeta("productPicks", picks);
     for (const r of chosen) S.store.update("groceries", r.g.id, { inCart: Date.now() });
     cmStatus(`Added ${data.added} item${data.added === 1 ? "" : "s"}. <a href="${esc(CFG.cityMarket.cartUrl)}" target="_blank" rel="noopener">Open your City Market cart</a> to choose a pickup time and check out.`, "ok-text");
@@ -1654,11 +1714,11 @@ async function boot() {
   } else store = localStore();
   S.store = store;
   if (CFG.gmail?.clientId) loadGis().catch(() => {}); // preload so the sign-in popup opens straight from the tap
-  ["groceries", "notes", "chores", "bills", "places"].forEach((c) => store.watch(c, (v) => { S[c] = v; S.loaded[c] = true; maybeSeed(); renderAll(); }));
+  ["groceries", "notes", "chores", "bills", "places"].forEach((c) => store.watch(c, (v) => { S[c] = v; S.loaded[c] = true; maybeSeed(); renderAll(); if (c === "groceries") schedulePrices(); }));
   store.watchStatus((v) => { S.status = v; S.loaded.status = true; maybeSeed(); renderAll(); });
   store.watchPrefs((v) => { S.prefs = v || {}; renderAll(); });
   store.watchMeta("cityMarket", (v) => { S.cm = v || {}; renderAll(); });
-  store.watchMeta("productPicks", (v) => { S.picks = v || {}; });
+  store.watchMeta("productPicks", (v) => { S.picks = v || {}; schedulePrices(); });
   handleCmReturn();
 
   loadWeather();

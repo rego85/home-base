@@ -661,3 +661,16 @@ html.frame .calendar .card-head a { display: none; }
   .cm-price { grid-column: 3 / -1; text-align: left; }
 }
 html.wall #sendCityMarket, html.frame #sendCityMarket { display: none; }
+
+/* ===== Grocery list: City Market photos and prices ===== */
+.grocery-total { margin: 0; font-size: .92rem; }
+.grocery-total b { font-family: var(--display); font-size: 1.3rem; color: var(--ink); font-variant-numeric: tabular-nums; margin-right: .2rem; }
+.checklist li.has-match label { align-items: center; }
+.g-img { width: 2.4rem; height: 2.4rem; flex: none; object-fit: contain; border-radius: 8px; background: #fff; }
+.g-img.empty { display: block; background: var(--line); }
+.g-text { display: flex; flex-direction: column; min-width: 0; }
+.g-text .txt { font-weight: 600; }
+.g-prod { font-size: .78rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.g-price { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; font-size: .92rem; }
+html.wall .g-img { width: 1.8rem; height: 1.8rem; }
+html.wall .g-prod { display: none; }
