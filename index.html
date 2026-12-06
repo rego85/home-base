@@ -12,9 +12,9 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Figtree:wght@400;500;600&display=swap">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
-  <link rel="stylesheet" href="styles.css?v=27">
+  <link rel="stylesheet" href="styles.css?v=28">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-  <script src="config.js?v=27"></script>
+  <script src="config.js?v=28"></script>
 </head>
 <body>
   <div class="wrap">
@@ -173,6 +173,31 @@
       <article class="card calendar" id="calendarCard">
         <div class="card-head"><h2>Calendar</h2><a class="small" href="https://calendar.google.com" target="_blank" rel="noopener">Open Google Calendar</a></div>
         <div id="calendarBody"></div>
+        <details class="add-chore add-event" id="addEvent">
+          <summary>+ Add event</summary>
+          <form id="eventForm" class="chore-form" autocomplete="off">
+            <label for="eventTitle">Event</label>
+            <input id="eventTitle" placeholder="Dinner with friends" maxlength="120" required>
+            <div class="event-row">
+              <div><label for="eventDate">Date</label><input id="eventDate" type="date" required></div>
+              <div><label for="eventTime">Time <span class="muted">(blank = all day)</span></label><input id="eventTime" type="time"></div>
+              <div><label for="eventLength">Length</label>
+                <select id="eventLength">
+                  <option value="30">30 min</option>
+                  <option value="60" selected>1 hour</option>
+                  <option value="90">1½ hours</option>
+                  <option value="120">2 hours</option>
+                  <option value="180">3 hours</option>
+                  <option value="240">4 hours</option>
+                </select>
+              </div>
+            </div>
+            <label for="eventWhere">Where <span class="muted">(optional)</span></label>
+            <input id="eventWhere" placeholder="Address or place" maxlength="200">
+            <button class="primary" type="submit">Open in Google Calendar</button>
+            <p class="muted small">Google Calendar opens with this filled in — pick the calendar (e.g. the family one) and tap Save.</p>
+          </form>
+        </details>
       </article>
 
       <!-- Notes -->
@@ -282,6 +307,6 @@
     </div>
   </div>
 
-  <script type="module" src="app.js?v=27"></script>
+  <script type="module" src="app.js?v=28"></script>
 </body>
 </html>

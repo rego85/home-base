@@ -624,6 +624,13 @@ html.wall .agenda-day h3 { font-size: .8rem; margin-bottom: .2rem; }
 html.wall .agenda-day li { grid-template-columns: 3.9rem minmax(0, 1fr); padding: .3rem .5rem; font-size: .9rem; }
 html.wall .agenda-day .where { display: none; }
 html.frame .calendar .card-head a { display: none; }
+/* Add event: a small form that opens Google Calendar prefilled. Not on the wall/frame. */
+.add-event { margin-top: .8rem; }
+.event-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); gap: 8px; }
+.event-row > div { display: grid; gap: 6px; align-content: start; }
+.event-row input, .event-row select { width: 100%; }
+.add-event .small { margin: 2px 0 0; }
+html.wall .add-event, html.frame .add-event { display: none; }
 
 /* ===== Appearance setting ===== */
 .theme-row { display: flex; align-items: center; justify-content: space-between; gap: .8rem; flex-wrap: wrap; font-size: .92rem; }

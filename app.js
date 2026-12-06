@@ -1094,6 +1094,43 @@ function renderCalendar() {
     ${c.error ? `<p class="error small">Last refresh failed: ${esc(c.error)}</p>` : ""}`;
 }
 
+// "+ Add event": opens Google Calendar's new-event screen already filled in, so either of you
+// picks the calendar (e.g. the shared family one) and taps Save. Nothing is written by Home Base itself.
+function calendarEventUrl({ title, date, time, minutes, where }) {
+  const compact = (d) => `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}`;
+  const hm = (d) => `T${String(d.getHours()).padStart(2, "0")}${String(d.getMinutes()).padStart(2, "0")}00`;
+  const day = parseYmd(date);
+  let dates;
+  if (!time) {
+    dates = `${compact(day)}/${compact(addDays(day, 1))}`; // all day: end date is exclusive
+  } else {
+    const [h, m] = time.split(":").map(Number);
+    const start = new Date(day.getFullYear(), day.getMonth(), day.getDate(), h, m);
+    const end = new Date(start.getTime() + minutes * 60000);
+    dates = `${compact(start)}${hm(start)}/${compact(end)}${hm(end)}`; // wall-clock times in ctz below
+  }
+  const p = new URLSearchParams({ action: "TEMPLATE", text: title, dates, ctz: Intl.DateTimeFormat().resolvedOptions().timeZone || "America/Denver" });
+  if (where) p.set("location", where);
+  return `https://calendar.google.com/calendar/render?${p}`;
+}
+$("addEvent").addEventListener("toggle", () => {
+  if ($("addEvent").open && !$("eventDate").value) $("eventDate").value = ymd(new Date());
+});
+$("eventForm").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  const title = $("eventTitle").value.trim();
+  const date = $("eventDate").value;
+  if (!title || !date) return;
+  window.open(calendarEventUrl({
+    title, date, time: $("eventTime").value, minutes: Number($("eventLength").value) || 60, where: $("eventWhere").value.trim(),
+  }), "_blank", "noopener");
+  $("eventForm").reset();
+  $("eventDate").value = ymd(new Date());
+  $("addEvent").open = false;
+  // Pick up the new event soon after it's saved (Google's iCal feed can lag a little).
+  setTimeout(loadCalendar, 2 * 60000);
+});
+
 /* ---------- traffic ---------- */
 const WORKER = (CFG.workerUrl || "").replace(/\/+$/, "");
 const TR = CFG.traffic || {};
